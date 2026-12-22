@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Logs, caches, and build output
+*.log
+.cache/
+dist/
+tmp/
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/
+
+# Local machine overrides
+*.local

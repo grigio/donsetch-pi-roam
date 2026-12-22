@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "donsetch.tools",
+	"version": "0.1.0",
+	"title": "DonSeTch Tools",
+	"description": "DonSeTch web fetch, search, crawl, and screenshot tools for Pi Roam, through the local donsetch binary."
+}

@@ -1,0 +1,346 @@
+// The tools advertised by donsetch v5.7.17's MCP server. Generated from its
+// tools/list response; keep names, descriptions, and input schemas in sync.
+
+export interface StaticTool {
+	name: string;
+	description: string;
+	inputSchema: Record<string, unknown>;
+	readOnly: boolean;
+}
+
+export const TOOLS_VERSION = "5.7.17";
+
+export const TOOLS: readonly StaticTool[] = [
+	{
+		"name": "web_fetch",
+		"description": "Read a page, PDF or feed as Markdown. Cite [meta].url. For ok:false, content_ok:false or thin:true follow next_action.\nCheapest view first:\n1. must_contain: per-term found ×count, sections, excerpts (unverified = unread part).\n2. focus: matching passages under §sN path; miss returns outline.\n3. Long page: toc (sN ids), then section=\"sN\".\n4. No view: page; use next_offset with offset. next_page + next_page_kind.\nUse original Reddit, GitHub, SO, wiki and registry URLs. Browser fallback is automatic.",
+		"inputSchema": {
+			"type": "object",
+			"properties": {
+				"url": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "array",
+							"items": {
+								"type": "string"
+							},
+							"maxItems": 12
+						}
+					],
+					"description": "Public http(s) URL without credentials or S/L handle. Batch up to 12 in one array for parallel reads with one view and shared max_chars."
+				},
+				"must_contain": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "array",
+							"items": {
+								"type": "string"
+							},
+							"maxItems": 8
+						}
+					],
+					"description": "Presence check: phrase (case/spacing/emphasis ignored), /regex/ (imsx), or up to 8. Returns found ×count, sections (sN), excerpts, or near-miss hint. Verdict match|partial|no_match|unverified. Whole page or section; not with focus/toc/offset/since_last."
+				},
+				"focus": {
+					"type": "string",
+					"description": "Question or keywords: matching passages only, best first, under §sN path, naming absent query words. Miss returns outline. With section, ranks inside that part."
+				},
+				"toc": {
+					"type": "boolean",
+					"description": "Return the heading outline: [sN] ids with sizes, no body. With section, that part's outline only."
+				},
+				"section": {
+					"type": "string",
+					"description": "One part: an sN id from toc, or heading text (exact first, else first containing it). Includes subsections; no match returns the outline."
+				},
+				"offset": {
+					"type": "integer",
+					"description": "Continue a cut-off response: its next_offset, with the same url and view arguments."
+				},
+				"max_chars": {
+					"type": "integer",
+					"description": "Most characters returned (default 16000, ~4 per token); longer results end with next_offset. For a url array it is the batch total (default 48000)."
+				},
+				"links": {
+					"anyOf": [
+						{
+							"type": "boolean"
+						},
+						{
+							"type": "string",
+							"enum": [
+								"urls",
+								"handles"
+							]
+						}
+					],
+					"description": "Keep links. true/\"urls\": [text](URL). \"handles\": [text](L-handle) (~50% tokens, usable as url). Off: text only (~30% fewer tokens)."
+				},
+				"since_last": {
+					"type": "boolean",
+					"description": "Change check against your previous read of this url: an unchanged line, or only the changed sections; with no earlier read, the page itself. Not with view arguments."
+				},
+				"image_text": {
+					"type": "boolean",
+					"description": "OCR the first 4 content images into an 'image text' section that every view searches. Slower; only when the evidence is in an image."
+				},
+				"transcript": {
+					"anyOf": [
+						{
+							"type": "boolean"
+						},
+						{
+							"type": "string"
+						}
+					],
+					"description": "YouTube videos: append timestamped transcript (true for default/English, or lang code like \"es\"). Off by default to save tokens; views search it."
+				},
+				"tier2": {
+					"type": "string",
+					"enum": [
+						"auto",
+						"force",
+						"off"
+					],
+					"description": "Browser render: auto (wall/shell), force, or off (local only)."
+				},
+				"replay_contract": {
+					"type": "string",
+					"enum": [
+						"auto",
+						"off"
+					],
+					"description": "Saved API request: auto (may replay), or off (load the page when transport=replay looks wrong)."
+				},
+				"lang": {
+					"type": "string",
+					"description": "Explicit BCP-47 locale (e.g. \"en-US\", \"de-DE\")."
+				},
+				"deadline_ms": {
+					"type": "integer",
+					"description": "Hard time limit in ms (500-600000): a deadline error on expiry, never a hang. Per URL in a batch."
+				}
+			},
+			"required": [
+				"url"
+			],
+			"additionalProperties": false
+		},
+		"readOnly": true
+	},
+	{
+		"name": "web_search",
+		"description": "Find ranked sources. Use query_variants for related searches and read=1..3 for page excerpts when snippets are thin. Pass result handles together to web_fetch for full text. Check [meta] for source failures and citation URLs. A snippet supports only what it states.",
+		"inputSchema": {
+			"type": "object",
+			"properties": {
+				"query": {
+					"type": "string",
+					"description": "Primary search formulation. Include required entities, dates, versions and exclusions; do not include a guessed answer."
+				},
+				"query_variants": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"maxItems": 2,
+					"description": "Optional array; maximum 2 alternate formulations for the same unmet requirement. Preserve entities and hard constraints; vary vocabulary, terminology, language or answer-bearing phrasing. Omit when no distinct retrieval angle exists."
+				},
+				"lang": {
+					"type": "string",
+					"description": "Optional BCP-47 language tag (en, uk, ne, pt-BR). It selects the answer language; a region subtag is the only way to select a market. Omit for the English default on Latin-script queries; no language or country is inferred from the query's script. An explicit lang uses the local language-aware sources; configured providers are bypassed for that call."
+				},
+				"max_results": {
+					"type": "integer",
+					"description": "Maximum ranked candidates to return (default 7, max 12). Increase only when the returned candidate set is insufficient."
+				},
+				"deadline_ms": {
+					"type": "integer",
+					"description": "Hard time budget in ms (500-600000) for the whole call; per-backend timeouts stay below it. On expiry: an honest deadline error."
+				},
+				"read": {
+					"type": "integer",
+					"description": "Read the top N results (max 3, default 0) within the call's deadline: their snippets become the page's own passage for the query (`page:`), and a follow-up web_fetch of them is served warm. Use when snippets are not enough to choose."
+				},
+				"intent": {
+					"type": "string",
+					"enum": [
+						"auto",
+						"web",
+						"code",
+						"paper",
+						"news",
+						"entity",
+						"image"
+					],
+					"description": "auto (default) detects from the query. Keyless mode adds first-party sources: code: + GitHub, HN, StackExchange, MDN, crates.io/npm/PyPI for a package name; paper: + OpenAlex, arXiv, Europe PMC (biomedical); news or a recent window ('this week'): + news wire, publisher feeds, HN; entity: + Wikipedia; image: explicit-only Bing Images + DuckDuckGo Images + Wikimedia Commons returning ranked image URLs (pair with contact_sheet:true for an inline PNG grid); web: general only. With a configured provider, intent selects that provider's filters instead (one provider; the keyless verticals do not join)."
+				},
+				"contact_sheet": {
+					"type": "boolean",
+					"description": "With intent=\"image\", fetch top thumbnails (SSRF-guarded) and return an inline rank-badged 3-column contact-sheet PNG alongside the URLs."
+				}
+			},
+			"required": [
+				"query"
+			],
+			"additionalProperties": false
+		},
+		"readOnly": true
+	},
+	{
+		"name": "web_crawl",
+		"description": "Crawl a known site into a token-bounded digest. Text starts with [meta] JSON: model/plan/job/completion. full (default) returns page cards and pN handles; map/plan are network-light; diff fetches only moved pages; get reads a stored page with no network; sites/forget manage dossiers. Cite page URLs. dataset=true returns schema v3 JSONL.",
+		"inputSchema": {
+			"type": "object",
+			"properties": {
+				"url": {
+					"type": "string",
+					"description": "Seed http(s) URL to crawl from; omit when continuing with resume."
+				},
+				"mode": {
+					"type": "string",
+					"enum": [
+						"full",
+						"map",
+						"plan",
+						"run",
+						"get",
+						"diff",
+						"sites",
+						"forget"
+					],
+					"description": "full (default) plans and executes, returning the digest; map returns the site model (sections, families, counts, freshness) without reading a page; plan returns the pages to fetch first, each with a reason, section, cost and a reserve list, without fetching; run spends that plan through the executor and persists a resumable job; get reads a pN handle straight from a job with no network; diff compares the current inventory and per-URL lastmod with the dossier, fetches only changed/new pages and reports removed URLs (use refresh=true to revalidate a warm dossier now); sites lists dossiers and forget removes one."
+				},
+				"explain": {
+					"type": "boolean",
+					"description": "Plan mode: include the bounded candidate table that shows why each family was chosen, reserved, or left to the budget."
+				},
+				"focus": {
+					"type": "string",
+					"description": "Topic or question for selecting relevant pages and passages. Set when the request targets one subject; omit only when the whole site scope is relevant."
+				},
+				"refresh": {
+					"type": "boolean",
+					"description": "diff mode: revalidate the inventory now; otherwise the warm dossier may answer within its TTL."
+				},
+				"handle": {
+					"type": "string",
+					"description": "get mode: a pN handle from a run digest, or job:pN."
+				},
+				"job": {
+					"type": "string",
+					"description": "get mode: job id; omit for the newest job."
+				},
+				"section": {
+					"type": "string",
+					"description": "get mode: one heading section of the stored page."
+				},
+				"offset": {
+					"type": "integer",
+					"description": "get mode: continue at this byte offset."
+				},
+				"host": {
+					"type": "string",
+					"description": "forget mode: host or URL whose dossier is removed."
+				},
+				"max_pages": {
+					"type": "integer",
+					"description": "Max pages to fetch+extract (default 10, cap 200); plan mode: pages to plan."
+				},
+				"map_limit": {
+					"type": "integer",
+					"description": "Max URLs in the map's flat URL list (default 120, range 1-50000). The model still covers the whole inventory; a capped list is incomplete."
+				},
+				"max_depth": {
+					"type": "integer",
+					"description": "Max link depth from seed (default 2). 0 = seed only."
+				},
+				"max_total_chars": {
+					"type": "integer",
+					"description": "Total extracted-char budget across all pages (default 60000, range 1-500000)."
+				},
+				"per_page_max": {
+					"type": "integer",
+					"description": "Max markdown chars per page (default 8000, range 1-40000)."
+				},
+				"include_paths": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"description": "Path globs to include (e.g. [\"/docs/*\"]). Empty = all."
+				},
+				"exclude_paths": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"description": "Path globs to exclude (e.g. [\"*/tags/*\", \"*/archive/*\"])."
+				},
+				"same_host": {
+					"type": "boolean",
+					"description": "Stay on seed's host (default true). false = follow cross-domain links."
+				},
+				"respect_robots": {
+					"type": "boolean",
+					"description": "Obey robots.txt Disallow + crawl-delay (default true)."
+				},
+				"deadline_s": {
+					"type": "integer",
+					"description": "Hard crawl deadline in seconds (default 120, range 1-600). Partial results return after."
+				},
+				"since_last": {
+					"type": "boolean",
+					"description": "Re-fetch pages and return only new or changed source fingerprints. Prior crawls or fetches supply per-URL baselines. Saves output, not verification requests; use for repeated reads."
+				},
+				"dataset": {
+					"type": "boolean",
+					"description": "Dataset mode: return JSON Lines (one JSON object per page) instead of markdown."
+				},
+				"resume": {
+					"type": "string",
+					"description": "Opaque token returned by a stopped crawl. Send it instead of url to continue saved progress; do not invent or alter it. A new crawl requires url and omits resume."
+				}
+			},
+			"required": [],
+			"additionalProperties": false
+		},
+		"readOnly": false
+	},
+	{
+		"name": "web_screenshot",
+		"description": "Capture a URL as a rendered PNG in the browser. Returns an image content block and [meta] JSON with path and bytes. The path is server-local; use the inline image on remote clients. Full-page captures can be several MB. Private/loopback URLs are blocked like fetch. Failures return ok:false, code and next_action.",
+		"inputSchema": {
+			"type": "object",
+			"properties": {
+				"url": {
+					"type": "string",
+					"description": "The URL to capture."
+				},
+				"full_page": {
+					"type": "boolean",
+					"description": "Capture the full page height, not just the viewport."
+				},
+				"wait_ms": {
+					"type": "integer",
+					"description": "Extra milliseconds to wait after load, max 5000."
+				},
+				"deadline_ms": {
+					"type": "integer",
+					"description": "Hard time budget in ms (500-600000, default 60000). On expiry: an honest deadline error with next_action, never a silent hang."
+				}
+			},
+			"required": [
+				"url"
+			],
+			"additionalProperties": false
+		},
+		"readOnly": true
+	},
+];
