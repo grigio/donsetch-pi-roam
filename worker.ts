@@ -160,7 +160,7 @@ function killTree(child: ChildProcess, signal: NodeJS.Signals): void {
     }
 }
 
-/** A small MCP 2.0 client over stdio: initialize, tools/call, cancellation, and shutdown. */
+/** A small MCP client over stdio: initialize, tools/call, cancellation, and shutdown. */
 class McpSession {
     onClose?: () => void;
     connected = false;
@@ -238,7 +238,7 @@ class McpSession {
             this.initTimeoutMs,
         )) as InitializeResult;
 
-        if (result === null || typeof result !== "object") {
+        if (result === null || typeof result !== "object" || Array.isArray(result)) {
             throw new Error("donsetch sent an invalid initialize result.");
         }
 
@@ -253,12 +253,18 @@ class McpSession {
         args: Record<string, unknown>,
         options: { timeoutMs: number; signal?: AbortSignal },
     ): Promise<McpToolResult> {
-        return (await this.request(
+        const result = await this.request(
             "tools/call",
             { name, arguments: args },
             options.timeoutMs,
             options.signal,
-        )) as McpToolResult;
+        );
+
+        if (result === null || typeof result !== "object" || Array.isArray(result)) {
+            throw new Error("donsetch sent an invalid tools/call result.");
+        }
+
+        return result as McpToolResult;
     }
 
     close(): Promise<void> {
@@ -332,6 +338,7 @@ class McpSession {
                 resolve: resolveRequest,
                 reject: rejectRequest,
                 timer: setTimeout(() => {
+                    this.cancelRequest(id, `client timeout after ${timeoutMs}ms`);
                     this.settle(id, new Error(`donsetch MCP request timeout (${timeoutMs}ms): ${method}`));
                 }, timeoutMs),
             };
@@ -339,7 +346,7 @@ class McpSession {
             entry.timer.unref?.();
 
             const onAbort = () => {
-                this.notify("notifications/cancelled", { requestId: id, id, reason: "client aborted" });
+                this.cancelRequest(id, "client aborted");
                 this.settle(id, new McpAbortError());
             };
 
@@ -370,6 +377,12 @@ class McpSession {
         });
     }
 
+    private cancelRequest(id: number, reason: string): void {
+        if (this.pending.has(id)) {
+            this.notify("notifications/cancelled", { requestId: id, id, reason });
+        }
+    }
+
     private notify(method: string, params: unknown): void {
         const stdin = this.proc?.stdin;
 
@@ -398,13 +411,19 @@ class McpSession {
                 continue;
             }
 
-            let message: { id?: number; result?: unknown; error?: { message?: string } };
+            let parsed: unknown;
 
             try {
-                message = JSON.parse(text);
+                parsed = JSON.parse(text);
             } catch {
                 continue;
             }
+
+            if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+                continue;
+            }
+
+            const message = parsed as { id?: unknown; result?: unknown; error?: unknown };
 
             if (typeof message.id !== "number") {
                 continue;
@@ -424,7 +443,19 @@ class McpSession {
             }
 
             if (message.error !== undefined) {
-                entry.reject(new Error(message.error.message ?? "donsetch MCP error"));
+                let detail = "donsetch MCP error";
+
+                if (message.error !== null && typeof message.error === "object" && !Array.isArray(message.error)) {
+                    const errorMessage = (message.error as { message?: unknown }).message;
+
+                    if (typeof errorMessage === "string" && errorMessage !== "") {
+                        detail = errorMessage;
+                    }
+                } else if (typeof message.error === "string" && message.error !== "") {
+                    detail = message.error;
+                }
+
+                entry.reject(new Error(detail));
             } else {
                 entry.resolve(message.result);
             }
@@ -535,6 +566,37 @@ function describeError(error: unknown): string {
 
 function aborted(signal: AbortSignal | undefined): boolean {
     return signal?.aborted === true;
+}
+
+/** Wait for a promise, but stop waiting as soon as the call is aborted. */
+function waitUnlessAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+    if (signal === undefined) {
+        return promise;
+    }
+
+    if (signal.aborted) {
+        void promise.catch(() => {});
+
+        return Promise.reject(new McpAbortError());
+    }
+
+    return new Promise<T>((resolveWait, rejectWait) => {
+        const onAbort = () => {
+            rejectWait(new McpAbortError());
+        };
+
+        signal.addEventListener("abort", onAbort, { once: true });
+        promise.then(
+            (value) => {
+                signal.removeEventListener("abort", onAbort);
+                resolveWait(value);
+            },
+            (error) => {
+                signal.removeEventListener("abort", onAbort);
+                rejectWait(error);
+            },
+        );
+    });
 }
 
 function versionNumbers(value: string): number[] {
@@ -652,8 +714,9 @@ function fenced(text: string): string {
 /** Convert MCP content blocks to the text and image blocks that Pi reads. */
 function toLlmContent(result: McpToolResult): LlmContent[] {
     const content: LlmContent[] = [];
+    const blocks = Array.isArray(result.content) ? result.content : [];
 
-    for (const block of result.content ?? []) {
+    for (const block of blocks) {
         if (block === null || typeof block !== "object") {
             continue;
         }
@@ -772,7 +835,7 @@ function createBridge(): Bridge {
         return session;
     }
 
-    async function evictIfNeeded(keep: ConversationId): Promise<void> {
+    async function trimSessions(keep?: ConversationId): Promise<void> {
         while (sessions.size > MAX_SESSIONS) {
             const idle = [...sessions.entries()]
                 .filter(([id, session]) => id !== keep && session.busy === 0 && !session.closed)
@@ -822,7 +885,7 @@ function createBridge(): Bridge {
             }
 
             sessions.set(conversationId, session);
-            await evictIfNeeded(conversationId);
+            await trimSessions(conversationId);
 
             return session;
         })().finally(() => {
@@ -843,10 +906,19 @@ function createBridge(): Bridge {
         let lastError: unknown;
 
         for (let attempt = 0; attempt < 2; attempt += 1) {
-            const session = await sessionFor(conversationId);
+            if (aborted(signal)) {
+                throw new McpAbortError();
+            }
+
+            const session = await waitUnlessAborted(sessionFor(conversationId), signal);
 
             if (aborted(signal)) {
                 throw new McpAbortError();
+            }
+
+            if (!session.client.connected || session.closed) {
+                lastError = new McpClosedError("donsetch MCP session closed before the call");
+                continue;
             }
 
             if (!versionChecked && session.client.serverVersion !== "unknown") {
@@ -897,6 +969,10 @@ function createBridge(): Bridge {
             } finally {
                 session.busy = Math.max(0, session.busy - 1);
                 session.lastUsed = Date.now();
+
+                if (sessions.size > MAX_SESSIONS) {
+                    void trimSessions(conversationId);
+                }
             }
         }
 
@@ -915,6 +991,10 @@ function createBridge(): Bridge {
                 sessions.delete(id);
                 void closeSession(session);
             }
+        }
+
+        if (sessions.size > MAX_SESSIONS) {
+            void trimSessions();
         }
     }
 
@@ -992,15 +1072,20 @@ export default defineFacet((host) => {
                                 };
                             }
 
+                            const failure = `donsetch ${tool.name} failed: ${describeError(error)}`;
+                            const blocks: LlmContent[] = [
+                                { type: "text", text: DATA_NOTICE },
+                                { type: "text", text: fenced(failure) },
+                            ];
+                            const chars = blocks.reduce(
+                                (total, block) => total + (block.type === "text" ? block.text.length : 0),
+                                0,
+                            );
+
                             return {
-                                output: [
-                                    {
-                                        type: "text" as const,
-                                        text: `donsetch ${tool.name} failed: ${describeError(error)}`,
-                                    },
-                                ],
-                                isError: true,
-                                details: { mcpTool: tool.name, cancelled: false, chars: 0, isError: true },
+                                output: blocks,
+                                isError: true as const,
+                                details: { mcpTool: tool.name, cancelled: false, chars, isError: true },
                             };
                         }
                     },
